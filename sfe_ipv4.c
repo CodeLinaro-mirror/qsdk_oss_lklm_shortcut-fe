@@ -1226,7 +1226,9 @@ int sfe_ipv4_frag_prepare( struct sfe_ipv4 *si, struct sfe_ipv4_connection_match
 		frag_len = min(frag_len, ip_payload_len);
 		ip_payload_len -= frag_len;
 
-		skb2 = netdev_alloc_skb(skb->dev, mtu + headroom + tailroom);
+		/* Account for outgoing L2 headers appended by skb_put().
+		 * These headers are not included in the IP MTU. */
+		skb2 = netdev_alloc_skb(skb->dev, mtu + headroom + tailroom + cm->l2_hdr_size);
 		if (!skb2) {
 			sfe_ipv4_free_frag_skb_list(head);
 			return SFE_IPV4_EXCEPTION_EVENT_FRAG_FAILS_NOMEM;
