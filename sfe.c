@@ -1024,32 +1024,6 @@ static void sfe_create_ipv4_ppe_rfs_rule(struct sfe_ipv4_connection_match *match
 	DEBUG_TRACE("%p: PPE RFS rule push succesful in direction : %pI4:%u -> %pI4:%u\n",
 			match_dir, &match_dir->match_src_ip, pr4rc.tuple.flow_ident, &match_dir->match_dest_ip, pr4rc.tuple.return_ident);
 }
-
-/*
- * sfe_destroy_ipv4_ppe_rfs_rule()
- *	Destroy RFS rule in PPE.
- */
-static void sfe_destroy_ipv4_ppe_rfs_rule(struct sfe_ipv4_connection_match *match_dir) {
-
-	struct ppe_rfs_ipv4_rule_destroy_msg pr4rd;
-
-	pr4rd.tuple.protocol = match_dir->match_protocol;
-	pr4rd.tuple.flow_ip = ntohl(match_dir->match_src_ip);
-	pr4rd.tuple.flow_ident = ntohs(match_dir->match_src_port);
-	pr4rd.tuple.return_ip = ntohl(match_dir->match_dest_ip);
-	pr4rd.tuple.return_ident = ntohs(match_dir->match_dest_port);
-	pr4rd.tuple.flow_rule_id = match_dir->connection->flow_rule_id;
-	pr4rd.conn_rule.flow_ip_xlate = ntohl(match_dir->xlate_src_ip);
-	pr4rd.conn_rule.flow_ident_xlate = ntohs(match_dir->xlate_src_port);
-	pr4rd.conn_rule.return_ip_xlate = ntohl(match_dir->xlate_dest_ip);
-	pr4rd.conn_rule.return_ident_xlate = ntohs(match_dir->xlate_dest_port);
-
-	if (ppe_rfs_ipv4_rule_destroy(&pr4rd) != PPE_RFS_RET_SUCCESS) {
-		DEBUG_INFO("%p: Error in deleting PPE RFS rule\n", &pr4rd);
-	}
-
-	return;
-}
 #endif
 
 /*
@@ -1335,27 +1309,11 @@ failed_ret:
  */
 enum sfe_cmn_response sfe_destroy_ipv4_mc_rule_msg(struct sfe_ctx_instance_internal *sfe_ctx, struct sfe_ipv4_msg *msg)
 {
-#if defined(SFE_RFS_SUPPORTED)
-	if (sfe_is_ppe_rfs_feature_enabled()) {
-		struct sfe_ipv4_connection *conn =
-			sfe_ipv4_connection_rule_get_by_tuple(&msg->msg.rule_destroy.tuple);
-		struct sfe_ipv4_connection_match *flow_match;
-
-		if (!conn) {
-			DEBUG_TRACE("%p: No connection found to delete.\n", msg);
-			return SFE_CMN_RESPONSE_EMSG;
-		}
-
-		flow_match = conn->original_match;
-
-		/*
-		 * Delete RFS rule in flow direction.
-		 */
-		if (flow_match && (flow_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv4_ppe_rfs_rule(flow_match);
-		}
-	}
-#endif
+	/*
+	 * The connection flush path owns RFS rule teardown.  It removes the
+	 * connection under the SFE lock, then destroys its RFS rules while the
+	 * connection and match objects are still alive.
+	 */
 	sfe_ipv4_destroy_mc_rule(&(msg->msg.mc_rule_destroy));
 	DEBUG_TRACE("%p: Received a MC destroy rule msg\n", msg);
 
@@ -1373,30 +1331,11 @@ enum sfe_cmn_response sfe_destroy_ipv4_mc_rule_msg(struct sfe_ctx_instance_inter
  */
 enum sfe_cmn_response sfe_destroy_ipv4_rule_msg(struct sfe_ctx_instance_internal *sfe_ctx, struct sfe_ipv4_msg *msg)
 {
-#if defined(SFE_RFS_SUPPORTED)
-	if (sfe_is_ppe_rfs_feature_enabled()) {
-		struct sfe_ipv4_connection *conn = sfe_ipv4_connection_rule_get_by_tuple(&msg->msg.rule_destroy.tuple);
-		struct sfe_ipv4_connection_match *flow_match, *return_match;
-
-		if (!conn) {
-			DEBUG_TRACE("%p: No connection found to delete.\n", msg);
-			return SFE_CMN_RESPONSE_EMSG;
-		}
-
-		flow_match = conn->original_match;
-		return_match = conn->reply_match;
-
-		/*
-		 * Delete RFS rule in either direction if rfs is present in that direction.
-		 */
-		if (flow_match && (flow_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv4_ppe_rfs_rule(flow_match);
-		}
-		if (return_match && (return_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv4_ppe_rfs_rule(return_match);
-		}
-	}
-#endif
+	/*
+	 * The connection flush path owns RFS rule teardown.  It removes the
+	 * connection under the SFE lock, then destroys its RFS rules while the
+	 * connection and match objects are still alive.
+	 */
 	sfe_ipv4_destroy_rule(&msg->msg.rule_destroy);
 
 	return SFE_CMN_RESPONSE_ACK;
@@ -1780,34 +1719,6 @@ static void sfe_create_ipv6_ppe_rfs_rule(struct sfe_ipv6_connection_match *match
 	DEBUG_TRACE("%p: PPE RFS rule push succesful in direction : %pI6:%u -> %pI6:%u\n",
 			match_dir, &match_dir->match_src_ip, pr6rc.tuple.flow_ident, &match_dir->match_dest_ip, pr6rc.tuple.return_ident);
 }
-
-/*
- * sfe_destroy_ipv6_ppe_rfs_rule()
- *	Destroy RFS rule in PPE.
- */
-static void sfe_destroy_ipv6_ppe_rfs_rule(struct sfe_ipv6_connection_match *match_dir) {
-
-	struct ppe_rfs_ipv6_rule_destroy_msg pr6rd = {0};
-
-	pr6rd.tuple.protocol = match_dir->match_protocol;
-	pr6rd.tuple.flow_ip[0] = ntohl(match_dir->match_src_ip[0].addr[3]);
-	pr6rd.tuple.flow_ip[1] = ntohl(match_dir->match_src_ip[0].addr[2]);
-	pr6rd.tuple.flow_ip[2] = ntohl(match_dir->match_src_ip[0].addr[1]);
-	pr6rd.tuple.flow_ip[3] = ntohl(match_dir->match_src_ip[0].addr[0]);
-	pr6rd.tuple.flow_ident = ntohs(match_dir->match_src_port);
-	pr6rd.tuple.return_ip[0] = ntohl(match_dir->match_dest_ip[0].addr[3]);
-	pr6rd.tuple.return_ip[1] = ntohl(match_dir->match_dest_ip[0].addr[2]);
-	pr6rd.tuple.return_ip[2] = ntohl(match_dir->match_dest_ip[0].addr[1]);
-	pr6rd.tuple.return_ip[3] = ntohl(match_dir->match_dest_ip[0].addr[0]);
-	pr6rd.tuple.return_ident = ntohs(match_dir->match_dest_port);
-	pr6rd.tuple.flow_rule_id = match_dir->connection->flow_rule_id;
-
-	if (ppe_rfs_ipv6_rule_destroy(&pr6rd) != PPE_RFS_RET_SUCCESS) {
-		DEBUG_INFO("%p: Error while deleting PPE RFS IPv6 rule\n", &pr6rd);
-	}
-
-	return;
-}
 #endif
 
 /*
@@ -2143,27 +2054,11 @@ failed_ret:
  */
 enum sfe_cmn_response sfe_destroy_ipv6_mc_rule_msg(struct sfe_ctx_instance_internal *sfe_ctx, struct sfe_ipv6_msg *msg)
 {
-#if defined(SFE_RFS_SUPPORTED)
-	if (sfe_is_ppe_rfs_feature_enabled()) {
-		struct sfe_ipv6_connection *conn = sfe_ipv6_connection_rule_get_by_tuple(&msg->msg.rule_destroy.tuple);
-		struct sfe_ipv6_connection_match *flow_match;
-
-		if (!conn) {
-			DEBUG_TRACE("%p: No connection found to delete.\n", msg);
-			return SFE_CMN_RESPONSE_EMSG;
-		}
-
-		flow_match = conn->original_match;
-
-		/*
-		 * Delete RFS rule in flow direction.
-		 */
-		if (flow_match && (flow_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv6_ppe_rfs_rule(flow_match);
-		}
-
-	}
-#endif
+	/*
+	 * The connection flush path owns RFS rule teardown.  It removes the
+	 * connection under the SFE lock, then destroys its RFS rules while the
+	 * connection and match objects are still alive.
+	 */
 	sfe_ipv6_destroy_mc_rule(&msg->msg.mc_rule_destroy);
 
 	return SFE_CMN_RESPONSE_ACK;
@@ -2180,30 +2075,11 @@ enum sfe_cmn_response sfe_destroy_ipv6_mc_rule_msg(struct sfe_ctx_instance_inter
  */
 enum sfe_cmn_response sfe_destroy_ipv6_rule_msg(struct sfe_ctx_instance_internal *sfe_ctx, struct sfe_ipv6_msg *msg)
 {
-#if defined(SFE_RFS_SUPPORTED)
-	if (sfe_is_ppe_rfs_feature_enabled()) {
-		struct sfe_ipv6_connection *conn = sfe_ipv6_connection_rule_get_by_tuple(&msg->msg.rule_destroy.tuple);
-		struct sfe_ipv6_connection_match *flow_match, *return_match;
-
-		if (!conn) {
-			DEBUG_TRACE("%p: No connection found to delete.\n", msg);
-			return SFE_CMN_RESPONSE_EMSG;
-		}
-
-		flow_match = conn->original_match;
-		return_match = conn->reply_match;
-
-		/*
-		 * Delete RFS rule in either direction if rfs is present in that direction.
-		 */
-		if (flow_match && (flow_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv6_ppe_rfs_rule(flow_match);
-		}
-		if (return_match && (return_match->rfs_valid_flags & SFE_CONN_MATCH_RFS_VALID_FLAG_RFS_ENABLED)) {
-			sfe_destroy_ipv6_ppe_rfs_rule(return_match);
-		}
-	}
-#endif
+	/*
+	 * The connection flush path owns RFS rule teardown.  It removes the
+	 * connection under the SFE lock, then destroys its RFS rules while the
+	 * connection and match objects are still alive.
+	 */
 	sfe_ipv6_destroy_rule(&msg->msg.rule_destroy);
 
 	return SFE_CMN_RESPONSE_ACK;
