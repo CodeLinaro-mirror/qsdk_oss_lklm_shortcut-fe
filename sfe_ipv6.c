@@ -1555,7 +1555,7 @@ void sfe_ipv6_unidir_rule_update(struct sfe_ipv6_connection *conn, struct sfe_ru
 	} else {
 		match_dir = conn->reply_match;
 		qos_tag = update_msg->info.unidir.qos.return_qos_tag;
-		int_pri = update_msg->info.unidir.qos.flow_int_pri;
+		int_pri = update_msg->info.unidir.qos.return_int_pri;
 		dscp = update_msg->info.unidir.dscp.return_dscp;
 	}
 
